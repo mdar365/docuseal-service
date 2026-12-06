@@ -2,6 +2,19 @@
 __pycache__/
 *.py[codz]
 *$py.class
+.lambda_build/
+
+# Python / Virtual Environments
+.venv/
+__pycache__/
+*.pyc
+
+# CDK Build Outputs
+infrastructure/cdk.out/
+infrastructure/.cdk.staging/
+
+# Local test PDFs
+*.pdf
 
 # C extensions
 *.so
