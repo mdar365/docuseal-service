@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuSeal Watermark Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1115;
+      --panel: #171a21;
+      --border: #2a2f3a;
+      --text: #e6e9ef;
+      --muted: #9aa3b2;
+      --accent: #4f8cff;
+      --ok: #34c759;
+      --err: #ff453a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; }
+    .sub { margin: 0 0 18px; color: var(--muted); font-size: 0.9rem; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      margin-bottom: 16px;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      margin-bottom: 16px;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(79, 140, 255, 0.08);
+    }
+    .dropzone p { margin: 0 0 6px; font-weight: 600; }
+    .dropzone span { color: var(--muted); font-size: 0.85rem; }
+    input[type="file"] { display: none; }
+    .status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 44px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-bottom: 16px;
+    }
+    .status.ok { border-color: rgba(52, 199, 89, 0.5); color: var(--ok); }
+    .status.err { border-color: rgba(255, 69, 58, 0.5); color: var(--err); }
+    .download-btn {
+      display: none;
+      width: 100%;
+      text-align: center;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .download-btn.visible { display: block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>DocuSeal PDF Watermarker</h1>
+    <p class="sub">Drop a PDF to request a presigned upload URL, watermark via S3/Lambda, and poll for the output.</p>
+
+    <label for="apiUrlInput">HTTP API Base URL</label>
+    <input
+      id="apiUrlInput"
+      type="text"
+      value="https://mujzuqwpmb.execute-api.ap-southeast-2.amazonaws.com"
+    />
+
+    <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload PDF">
+      <p>Drop a PDF here or click to choose a file</p>
+      <span>Accepts application/pdf</span>
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" />
+    </div>
+
+    <div id="status" class="status">Idle.</div>
+
+    <a id="downloadLink" class="download-btn" href="#" target="_blank" rel="noopener noreferrer">
+      Download Watermarked PDF
+    </a>
+  </main>
+
+  <script>
+    const apiUrlInput = document.getElementById("apiUrlInput");
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const statusEl = document.getElementById("status");
+    const downloadLink = document.getElementById("downloadLink");
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function setStatus(msg, state = "") {
+      statusEl.textContent = msg;
+      statusEl.className = `status ${state}`.trim();
+    }
+
+    function resetDownload() {
+      downloadLink.classList.remove("visible");
+      downloadLink.removeAttribute("href");
+      downloadLink.removeAttribute("download");
+    }
+
+    async function handleFile(file) {
+      if (!file) return;
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      if (!isPdf) {
+        setStatus("Please select a valid .pdf file.", "err");
+        return;
+      }
+
+      const baseUrl = apiUrlInput.value.trim().replace(/\/+$/, "");
+      if (!baseUrl) {
+        setStatus("HTTP API Base URL is required.", "err");
+        return;
+      }
+
+      resetDownload();
+
+      try {
+        setStatus(`Requesting upload URL for ${file.name}...`);
+        const uploadMetaRes = await fetch(`${baseUrl}/upload-url`, { method: "POST" });
+        if (!uploadMetaRes.ok) {
+          throw new Error(`POST /upload-url failed (${uploadMetaRes.status})`);
+        }
+        const { file_id: fileId, upload_url: uploadUrl } = await uploadMetaRes.json();
+
+        setStatus(`Uploading ${file.name} (file_id: ${fileId}) to S3...`);
+        const putRes = await fetch(uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": "application/pdf" },
+          body: file,
+        });
+        if (!putRes.ok) {
+          throw new Error(`S3 PUT failed (${putRes.status})`);
+        }
+
+        setStatus(`Uploaded ${fileId}. Polling for watermarked PDF...`);
+        const maxAttempts = 20;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          await sleep(1500);
+          const dlRes = await fetch(`${baseUrl}/download-url/${encodeURIComponent(fileId)}`);
+
+          if (dlRes.status === 404) {
+            setStatus(`Processing ${fileId}... (poll ${attempt}/${maxAttempts})`);
+            continue;
+          }
+          if (!dlRes.ok) {
+            throw new Error(`GET /download-url failed (${dlRes.status})`);
+          }
+
+          const { download_url: downloadUrl } = await dlRes.json();
+          downloadLink.href = downloadUrl;
+          downloadLink.download = `watermarked-${file.name}`;
+          downloadLink.classList.add("visible");
+          setStatus(`Ready! file_id: ${fileId}`, "ok");
+          return;
+        }
+
+        throw new Error("Timed out waiting for watermarked file after polling.");
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, "err");
+      }
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleFile(file);
+      fileInput.value = "";
+    });
+
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+    });
+
+    ["dragleave", "drop"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+      });
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFile(file);
+    });
+  </script>
+</body>
+</html>

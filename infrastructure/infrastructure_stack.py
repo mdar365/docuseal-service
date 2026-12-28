@@ -22,6 +22,19 @@ class DocusealInfrastructureStack(Stack):
             "DocusealPdfBucket",
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
+            cors=[
+                s3.CorsRule(
+                    allowed_methods=[
+                        s3.HttpMethods.PUT,
+                        s3.HttpMethods.GET,
+                        s3.HttpMethods.HEAD,
+                    ],
+                    allowed_origins=["*"],
+                    allowed_headers=["*"],
+                    exposed_headers=["ETag"],
+                    max_age=3600,
+                )
+            ],
         )
 
         events_queue = sqs.Queue(
@@ -74,7 +87,19 @@ class DocusealInfrastructureStack(Stack):
             s3.NotificationKeyFilter(prefix="uploads/"),
         )
 
-        http_api = apigwv2.HttpApi(self, "DocusealHttpApi")
+        http_api = apigwv2.HttpApi(
+            self,
+            "DocusealHttpApi",
+            cors_preflight=apigwv2.CorsPreflightOptions(
+                allow_origins=["*"],
+                allow_methods=[
+                    apigwv2.CorsHttpMethod.POST,
+                    apigwv2.CorsHttpMethod.GET,
+                    apigwv2.CorsHttpMethod.OPTIONS,
+                ],
+                allow_headers=["Content-Type"],
+            ),
+        )
 
         http_api.add_routes(
             path="/upload-url",
