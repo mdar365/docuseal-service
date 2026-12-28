@@ -6,8 +6,15 @@ from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 from io import BytesIO
+from datetime import datetime, timezone
+import json
+import os
+
+REGION = os.environ.get("AWS_REGION", "ap-southeast-2")
+EVENTS_QUEUE_URL = os.environ.get("EVENTS_QUEUE_URL")
 
 s3_client = boto3.client('s3')
+sqs_client = boto3.client("sqs", region_name=REGION) if EVENTS_QUEUE_URL else None
 
 def lambda_handler(event, context):
     for record in event['Records']:
@@ -34,7 +41,7 @@ def lambda_handler(event, context):
         # 3. Upload output to processed/ prefix
         destination_key = f"processed/{output_filename}"
         s3_client.upload_file(output_path, bucket_name, destination_key)
-        
+        publish_document_watermarked(bucket_name, object_key, destination_key)
         print(f"Successfully watermarked and processed {object_key} to {destination_key}")
         
     return {"status": "200 OK"}
@@ -79,3 +86,22 @@ def apply_watermark_to_pdf(input_path, output_path, watermark_text="CONFIDENTIAL
         
     with open(output_path, "wb") as output_file:
         writer.write(output_file)
+
+def publish_document_watermarked(bucket_name: str, source_key: str, output_key: str) -> None:
+    if not sqs_client or not EVENTS_QUEUE_URL:
+        return
+
+    stem = source_key.rsplit("/", 1)[-1]
+    file_id = stem[:-4] if stem.lower().endswith(".pdf") else stem
+
+    payload = {
+        "event": "DocumentWatermarked",
+        "file_id": file_id,
+        "s3_path": f"s3://{bucket_name}/{output_key}",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    sqs_client.send_message(
+        QueueUrl=EVENTS_QUEUE_URL,
+        MessageBody=json.dumps(payload),
+    )

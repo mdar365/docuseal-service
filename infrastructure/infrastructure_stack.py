@@ -8,6 +8,7 @@ from aws_cdk import (
     aws_lambda as _lambda,
     aws_s3 as s3,
     aws_s3_notifications as s3n,
+    aws_sqs as sqs,
 )
 from constructs import Construct
 
@@ -23,12 +24,19 @@ class DocusealInfrastructureStack(Stack):
             auto_delete_objects=True,
         )
 
+        events_queue = sqs.Queue(
+            self,
+            "DocusealEventsQueue",
+            visibility_timeout=Duration.seconds(60),
+        )
+
         watermark_lambda = _lambda.Function(
             self,
             "WatermarkProcessorHandler",
             runtime=_lambda.Runtime.PYTHON_3_11,
             handler="handlers.watermark_processor.lambda_handler",
             code=_lambda.Code.from_asset(".lambda_build"),
+            environment={"EVENTS_QUEUE_URL": events_queue.queue_url},
             timeout=Duration.seconds(30),
             memory_size=512,
         )
@@ -58,6 +66,7 @@ class DocusealInfrastructureStack(Stack):
         pdf_bucket.grant_read_write(watermark_lambda)
         pdf_bucket.grant_put(get_upload_url_lambda, objects_key_pattern="uploads/*")
         pdf_bucket.grant_read(get_download_url_lambda, objects_key_pattern="processed/*")
+        events_queue.grant_send_messages(watermark_lambda)
 
         pdf_bucket.add_event_notification(
             s3.EventType.OBJECT_CREATED,
@@ -84,3 +93,5 @@ class DocusealInfrastructureStack(Stack):
         )
 
         CfnOutput(self, "HttpApiUrl", value=http_api.api_endpoint)
+        CfnOutput(self, "EventsQueueUrl", value=events_queue.queue_url)
+        CfnOutput(self, "EventsQueueName", value=events_queue.queue_name)
