@@ -37,9 +37,9 @@ def lambda_handler(event, context):
         s3_client.download_file(bucket_name, object_key, download_path)
         
         # 2. Apply watermark logic
-        watermark_text = get_watermark_text(bucket_name, source_key)
+        watermark_text = get_watermark_text(bucket_name, object_key)
         apply_watermark_to_pdf(download_path, output_path, watermark_text=watermark_text)
-        
+
         # 3. Upload output to processed/ prefix
         destination_key = f"processed/{output_filename}"
         s3_client.upload_file(output_path, bucket_name, destination_key)
