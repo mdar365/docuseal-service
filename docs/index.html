@@ -105,6 +105,15 @@
       value="https://mujzuqwpmb.execute-api.ap-southeast-2.amazonaws.com"
     />
 
+    <label for="watermarkInput">Watermark Text</label>
+    <input
+      id="watermarkInput"
+      type="text"
+      value="CONFIDENTIAL"
+      maxlength="80"
+      placeholder="Enter watermark text..."
+    />
+
     <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload PDF">
       <p>Drop a PDF here or click to choose a file</p>
       <span>Accepts application/pdf</span>
@@ -155,17 +164,30 @@
       resetDownload();
 
       try {
+        const watermarkText = (watermarkInput.value || "CONFIDENTIAL").trim() || "CONFIDENTIAL";
+
         setStatus(`Requesting upload URL for ${file.name}...`);
-        const uploadMetaRes = await fetch(`${baseUrl}/upload-url`, { method: "POST" });
+        const uploadEndpoint = `${baseUrl}/upload-url?watermark_text=${encodeURIComponent(watermarkText)}`;
+        const uploadMetaRes = await fetch(uploadEndpoint, { method: "POST" });
         if (!uploadMetaRes.ok) {
           throw new Error(`POST /upload-url failed (${uploadMetaRes.status})`);
         }
-        const { file_id: fileId, upload_url: uploadUrl } = await uploadMetaRes.json();
+        const {
+          file_id: fileId,
+          upload_url: uploadUrl,
+          metadata_header: metaHeader,
+          metadata_value: metaValue,
+        } = await uploadMetaRes.json();
 
-        setStatus(`Uploading ${file.name} (file_id: ${fileId}) to S3...`);
+        setStatus(`Uploading ${file.name} (watermark: "${watermarkText}") to S3...`);
+        const putHeaders = { "Content-Type": "application/pdf" };
+        if (metaHeader && metaValue) {
+          putHeaders[metaHeader] = metaValue;
+        }
+
         const putRes = await fetch(uploadUrl, {
           method: "PUT",
-          headers: { "Content-Type": "application/pdf" },
+          headers: putHeaders,
           body: file,
         });
         if (!putRes.ok) {

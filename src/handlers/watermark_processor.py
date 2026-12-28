@@ -9,6 +9,7 @@ from io import BytesIO
 from datetime import datetime, timezone
 import json
 import os
+from urllib.parse import unquote
 
 REGION = os.environ.get("AWS_REGION", "ap-southeast-2")
 EVENTS_QUEUE_URL = os.environ.get("EVENTS_QUEUE_URL")
@@ -36,7 +37,8 @@ def lambda_handler(event, context):
         s3_client.download_file(bucket_name, object_key, download_path)
         
         # 2. Apply watermark logic
-        apply_watermark_to_pdf(download_path, output_path, watermark_text="DOCUSEAL VERIFIED")
+        watermark_text = get_watermark_text(bucket_name, source_key)
+        apply_watermark_to_pdf(download_path, output_path, watermark_text=watermark_text)
         
         # 3. Upload output to processed/ prefix
         destination_key = f"processed/{output_filename}"
@@ -105,3 +107,11 @@ def publish_document_watermarked(bucket_name: str, source_key: str, output_key: 
         QueueUrl=EVENTS_QUEUE_URL,
         MessageBody=json.dumps(payload),
     )
+
+def get_watermark_text(bucket_name: str, key: str) -> str:
+    head = s3_client.head_object(Bucket=bucket_name, Key=key)
+    raw_meta = (head.get("Metadata") or {}).get("watermark-text")
+    if not raw_meta:
+        return "CONFIDENTIAL"
+    decoded = " ".join(unquote(raw_meta).split())[:80]
+    return decoded or "CONFIDENTIAL"

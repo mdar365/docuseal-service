@@ -1,12 +1,14 @@
 import json
 import os
 import uuid
+from urllib.parse import quote
 import boto3
 from botocore.config import Config
 
 BUCKET_NAME = os.environ["BUCKET_NAME"]
 REGION = os.environ.get("AWS_REGION", "ap-southeast-2")
 EXPIRES_IN = int(os.environ.get("URL_EXPIRES_IN", "300"))
+MAX_WATERMARK_LEN = 80
 
 s3_client = boto3.client(
     "s3",
@@ -16,8 +18,14 @@ s3_client = boto3.client(
 
 
 def lambda_handler(event, context):
+    query_params = event.get("queryStringParameters") or {}
+    raw_text = (query_params.get("watermark_text") or "CONFIDENTIAL").strip()
+    cleaned_text = " ".join(raw_text.split())[:MAX_WATERMARK_LEN] or "CONFIDENTIAL"
+    encoded_watermark = quote(cleaned_text, safe="")
+
     file_id = str(uuid.uuid4())
     key = f"uploads/{file_id}.pdf"
+    metadata = {"watermark-text": encoded_watermark}
 
     upload_url = s3_client.generate_presigned_url(
         ClientMethod="put_object",
@@ -25,6 +33,7 @@ def lambda_handler(event, context):
             "Bucket": BUCKET_NAME,
             "Key": key,
             "ContentType": "application/pdf",
+            "Metadata": metadata,
         },
         ExpiresIn=EXPIRES_IN,
         HttpMethod="PUT",
@@ -37,6 +46,9 @@ def lambda_handler(event, context):
             "file_id": file_id,
             "key": key,
             "upload_url": upload_url,
+            "watermark_text": cleaned_text,
+            "metadata_header": "x-amz-meta-watermark-text",
+            "metadata_value": encoded_watermark,
             "expires_in": EXPIRES_IN,
         }),
     }
