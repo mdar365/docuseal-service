@@ -164,18 +164,10 @@
         const {
           file_id: fileId,
           upload_url: uploadUrl,
-          metadata_header: metaHeader,
-          metadata_value: metaValue,
         } = await uploadMetaRes.json();
 
         setStatus(`Uploading ${file.name} (watermark: "${watermarkText}") to S3...`);
-        const putHeaders = { "Content-Type": "application/pdf" };
-        if (metaHeader && metaValue) {
-          putHeaders[metaHeader] = metaValue;
-        }
-
-        const data = await uploadUrlRes.json(); // { file_id, key, upload_url: { url, fields }, ... }
-        await uploadPdfToS3(data.upload_url, selectedFile);
+        await uploadPdfToS3(uploadUrl, file);
 
         setStatus(`Uploaded ${fileId}. Polling for watermarked PDF...`);
         const maxAttempts = 20;
