@@ -45,8 +45,7 @@
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.85rem;
+      font-size: 0.9rem;
       margin-bottom: 16px;
     }
     .dropzone {
@@ -96,7 +95,7 @@
 <body>
   <main class="card">
     <h1>DocuSeal PDF Watermarker</h1>
-    <p class="sub">Drop a PDF to request a presigned upload URL, watermark via S3/Lambda, and poll for the output.</p>
+    <p class="sub">Enter watermark text, drop a PDF, and download the watermarked copy.</p>
 
     <label for="watermarkInput">Watermark Text</label>
     <input
@@ -121,7 +120,9 @@
   </main>
 
   <script>
-    const apiUrlInput = document.getElementById("apiUrlInput");
+    const API_BASE_URL = "https://mujzuqwpmb.execute-api.ap-southeast-2.amazonaws.com";
+
+    const watermarkInput = document.getElementById("watermarkInput");
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("fileInput");
     const statusEl = document.getElementById("status");
@@ -148,17 +149,12 @@
         return;
       }
 
-      const baseUrl = apiUrlInput.value.trim().replace(/\/+$/, "");
-      if (!baseUrl) {
-        setStatus("HTTP API Base URL is required.", "err");
-        return;
-      }
+      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
+      const watermarkText = (watermarkInput.value || "CONFIDENTIAL").trim() || "CONFIDENTIAL";
 
       resetDownload();
 
       try {
-        const watermarkText = (watermarkInput.value || "CONFIDENTIAL").trim() || "CONFIDENTIAL";
-
         setStatus(`Requesting upload URL for ${file.name}...`);
         const uploadEndpoint = `${baseUrl}/upload-url?watermark_text=${encodeURIComponent(watermarkText)}`;
         const uploadMetaRes = await fetch(uploadEndpoint, { method: "POST" });
