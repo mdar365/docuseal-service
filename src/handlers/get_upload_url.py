@@ -27,16 +27,21 @@ def lambda_handler(event, context):
     key = f"uploads/{file_id}.pdf"
     metadata = {"watermark-text": encoded_watermark}
 
-    upload_url = s3_client.generate_presigned_url(
-        ClientMethod="put_object",
-        Params={
-            "Bucket": BUCKET_NAME,
-            "Key": key,
-            "ContentType": "application/pdf",
-            "Metadata": metadata,
+    MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+    presigned = s3_client.generate_presigned_post(
+        Bucket=BUCKET_NAME,
+        Key=key,
+        Fields={
+            "Content-Type": "application/pdf",
+            "x-amz-meta-watermark-text": encoded_watermark,
         },
+        Conditions=[
+            {"Content-Type": "application/pdf"},
+            {"x-amz-meta-watermark-text": encoded_watermark},
+            ["content-length-range", 1, MAX_FILE_BYTES],
+        ],
         ExpiresIn=EXPIRES_IN,
-        HttpMethod="PUT",
     )
 
     return {
@@ -45,7 +50,7 @@ def lambda_handler(event, context):
         "body": json.dumps({
             "file_id": file_id,
             "key": key,
-            "upload_url": upload_url,
+            "upload_url": presigned,
             "watermark_text": cleaned_text,
             "metadata_header": "x-amz-meta-watermark-text",
             "metadata_value": encoded_watermark,

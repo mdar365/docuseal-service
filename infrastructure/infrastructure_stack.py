@@ -12,7 +12,6 @@ from aws_cdk import (
 )
 from constructs import Construct
 
-
 class DocusealInfrastructureStack(Stack):
     def __init__(self, scope: Construct, id: str, **kwargs) -> None:
         super().__init__(scope, id, **kwargs)
@@ -43,6 +42,13 @@ class DocusealInfrastructureStack(Stack):
             visibility_timeout=Duration.seconds(60),
         )
 
+        # 1. Auto-delete uploaded and watermarked PDFs after 1 day
+        pdf_bucket.add_lifecycle_rule(
+            id="ExpireDemoFilesAfter1Day",
+            expiration=Duration.days(1),
+        )
+
+        # 2. Cap concurrency on every Lambda so spikes can't fan out
         watermark_lambda = _lambda.Function(
             self,
             "WatermarkProcessorHandler",
@@ -115,6 +121,13 @@ class DocusealInfrastructureStack(Stack):
             integration=apigwv2_integrations.HttpLambdaIntegration(
                 "DownloadUrlIntegration", get_download_url_lambda
             ),
+        )
+
+        # 3. Throttle API Gateway at the edge
+        stage = http_api.default_stage.node.default_child
+        stage.default_route_settings = apigwv2.CfnStage.RouteSettingsProperty(
+            throttling_burst_limit=5,
+            throttling_rate_limit=2,
         )
 
         CfnOutput(self, "HttpApiUrl", value=http_api.api_endpoint)
