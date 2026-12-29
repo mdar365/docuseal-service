@@ -24,14 +24,14 @@ class DocusealInfrastructureStack(Stack):
             cors=[
                 s3.CorsRule(
                     allowed_methods=[
-                        s3.HttpMethods.PUT,
+                        s3.HttpMethods.POST,
                         s3.HttpMethods.GET,
                         s3.HttpMethods.HEAD,
                     ],
-                    allowed_origins=["*"],
+                    allowed_origins=["*"],  # or ["https://<your-github-username>.github.io", "http://localhost:..."]
                     allowed_headers=["*"],
                     exposed_headers=["ETag"],
-                    max_age=3600,
+                    max_age=300,
                 )
             ],
         )
